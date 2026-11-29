@@ -1,0 +1,7 @@
+# AOSP checkouts, build trees and downloaded toolchains only ever exist on CI runners.
+/aosp/
+/out/
+/dist/
+/artifacts/
+/.tools/
+/.ccache/

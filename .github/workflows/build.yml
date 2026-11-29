@@ -1,0 +1,379 @@
+name: build
+
+# Builds adb for Android (arm64-v8a, plus x86_64 for the emulator test) from official AOSP
+# sources with the official Android NDK, verifies the ELF with llvm-readelf, runs an
+# on-device self-debugging smoke test in Google's emulator, and publishes a release.
+# Only first-party actions/* are used; everything else is plain shell in scripts/.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', 'Start.txt']
+  pull_request:
+  schedule:
+    - cron: '23 2 * * *' # daily: pick up new AOSP release tags
+  workflow_dispatch:
+    inputs:
+      aosp_tag:
+        description: 'AOSP tag to build (android-X.Y.Z_rN); empty = newest'
+        required: false
+        default: ''
+      publish:
+        description: 'Publish a GitHub release when build and smoke test pass'
+        type: boolean
+        default: true
+      force:
+        description: 'Build and publish even if this adb commit was already released'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AOSP_DIR: ${{ github.workspace }}/aosp
+  OUT_DIR: ${{ github.workspace }}/out
+  TOOLS_DIR: ${{ github.workspace }}/.tools
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 1500M
+  CCACHE_COMPRESS: 'true'
+
+jobs:
+  resolve:
+    name: Resolve AOSP tag
+    runs-on: ubuntu-latest
+    outputs:
+      aosp_tag: ${{ steps.tag.outputs.aosp_tag }}
+      adb_commit: ${{ steps.tag.outputs.adb_commit }}
+      release_tag: ${{ steps.tag.outputs.release_tag }}
+      build: ${{ steps.decide.outputs.build }}
+      publish: ${{ steps.decide.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Source policy audit
+        run: bash scripts/audit-sources.sh
+
+      - name: Find the AOSP release tag
+        id: tag
+        env:
+          REQUESTED_TAG: ${{ inputs.aosp_tag }}
+        run: bash scripts/resolve-tag.sh "$REQUESTED_TAG"
+
+      - name: Decide whether to build and publish
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.release_tag }}
+          EVENT: ${{ github.event_name }}
+          WANT_PUBLISH: ${{ inputs.publish }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exists=true
+          else
+            exists=false
+          fi
+          build=true
+          publish=false
+          case "$EVENT" in
+            schedule)
+              if [ "$exists" = true ]; then build=false; else publish=true; fi
+              ;;
+            workflow_dispatch)
+              if [ "$WANT_PUBLISH" = true ] && { [ "$exists" = false ] || [ "$FORCE" = true ]; }; then
+                publish=true
+              fi
+              ;;
+          esac
+          echo "release $RELEASE_TAG exists=$exists -> build=$build publish=$publish"
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+          echo "publish=$publish" >>"$GITHUB_OUTPUT"
+
+  host-protoc:
+    name: Host protoc
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    env:
+      AOSP_TAG: ${{ needs.resolve.outputs.aosp_tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install host build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build ccache
+
+      - name: Restore AOSP sources
+        id: aosp-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: aosp
+          key: aosp-${{ env.AOSP_TAG }}-${{ hashFiles('config/repos.txt') }}
+
+      - name: Fetch AOSP sources
+        run: bash scripts/fetch-aosp.sh "$AOSP_TAG"
+
+      - name: Save AOSP sources
+        if: steps.aosp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: aosp
+          key: aosp-${{ env.AOSP_TAG }}-${{ hashFiles('config/repos.txt') }}
+
+      - name: Restore host protoc
+        id: protoc-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: out/host-tools
+          key: host-protoc-${{ env.AOSP_TAG }}-${{ hashFiles('cmake/host-protoc/**', 'cmake/modules/Protobuf.cmake', 'cmake/modules/AospHelpers.cmake', 'scripts/build-host-protoc.sh') }}
+
+      - name: Restore ccache
+        if: steps.protoc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-host-${{ env.AOSP_TAG }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-host-${{ env.AOSP_TAG }}-
+            ccache-host-
+
+      - name: Build host protoc
+        if: steps.protoc-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-host-protoc.sh
+
+      - name: Report build errors
+        if: failure()
+        run: bash scripts/report-errors.sh "$OUT_DIR/logs/host-protoc.log" "host protoc"
+
+      - name: Save ccache
+        if: always() && steps.protoc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-host-${{ env.AOSP_TAG }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save host protoc
+        if: steps.protoc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: out/host-tools
+          key: host-protoc-${{ env.AOSP_TAG }}-${{ hashFiles('cmake/host-protoc/**', 'cmake/modules/Protobuf.cmake', 'cmake/modules/AospHelpers.cmake', 'scripts/build-host-protoc.sh') }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-protoc
+          path: out/host-tools/protoc
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-host-protoc
+          path: out/logs
+          retention-days: 7
+
+  build:
+    name: Build ${{ matrix.abi }}
+    needs: [resolve, host-protoc]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    env:
+      AOSP_TAG: ${{ needs.resolve.outputs.aosp_tag }}
+      ADB_COMMIT: ${{ needs.resolve.outputs.adb_commit }}
+      ABI: ${{ matrix.abi }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install host build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build ccache
+
+      - name: Load pinned versions
+        run: bash -c '. config/versions.env && echo "NDK_VERSION=$NDK_VERSION" >>"$GITHUB_ENV"'
+
+      - name: Restore Android NDK
+        id: ndk-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .tools/android-ndk-${{ env.NDK_VERSION }}
+          key: ndk-${{ env.NDK_VERSION }}-linux
+
+      - name: Set up Android NDK (dl.google.com)
+        run: bash scripts/setup-ndk.sh
+
+      - name: Save Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .tools/android-ndk-${{ env.NDK_VERSION }}
+          key: ndk-${{ env.NDK_VERSION }}-linux
+
+      - name: Restore AOSP sources
+        uses: actions/cache/restore@v6
+        with:
+          path: aosp
+          key: aosp-${{ env.AOSP_TAG }}-${{ hashFiles('config/repos.txt') }}
+
+      - name: Fetch AOSP sources and apply patches
+        run: |
+          bash scripts/fetch-aosp.sh "$AOSP_TAG"
+          bash scripts/apply-patches.sh
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-protoc
+          path: out/host-tools
+
+      - name: Check host protoc
+        run: chmod +x out/host-tools/protoc && out/host-tools/protoc --version
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.abi }}-${{ env.AOSP_TAG }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-${{ matrix.abi }}-${{ env.AOSP_TAG }}-
+            ccache-${{ matrix.abi }}-
+
+      - name: Build adb (${{ matrix.abi }})
+        run: bash scripts/build-adb.sh "$ABI"
+
+      - name: Report build errors
+        if: failure()
+        run: bash scripts/report-errors.sh "$OUT_DIR/logs/build-$ABI.log" "adb $ABI"
+
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.abi }}-${{ env.AOSP_TAG }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Verify ELF and dynamic dependencies (llvm-readelf)
+        run: bash scripts/verify-elf.sh "out/dist/$ABI/adb" "$ABI"
+
+      - name: Write BUILD-INFO.txt
+        run: bash scripts/write-build-info.sh "$ABI"
+
+      - name: Collect licenses from the AOSP checkouts
+        if: matrix.abi == 'arm64-v8a'
+        run: bash scripts/collect-licenses.sh out/licenses
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: adb-${{ matrix.abi }}
+          path: out/dist/${{ matrix.abi }}/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.abi == 'arm64-v8a'
+        with:
+          name: licenses
+          path: out/licenses/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-build-${{ matrix.abi }}
+          path: out/logs
+          retention-days: 7
+
+  smoke-test:
+    name: Emulator self-debug test
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Set up Android SDK, emulator and system image (dl.google.com)
+        run: bash scripts/setup-android-sdk.sh
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: adb-x86_64
+          path: artifacts/adb-x86_64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: adb-arm64-v8a
+          path: artifacts/adb-arm64-v8a
+
+      - name: Run the on-device self-debugging test
+        run: |
+          chmod +x artifacts/adb-*/adb
+          bash scripts/smoke-test-emulator.sh artifacts/adb-x86_64/adb artifacts/adb-arm64-v8a/adb
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-smoke-test
+          path: out/logs
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: [resolve, build, smoke-test]
+    if: needs.resolve.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      AOSP_TAG: ${{ needs.resolve.outputs.aosp_tag }}
+      ADB_COMMIT: ${{ needs.resolve.outputs.adb_commit }}
+      RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: adb-arm64-v8a
+          path: artifacts/adb-arm64-v8a
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: adb-x86_64
+          path: artifacts/adb-x86_64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: artifacts/licenses
+
+      - name: Package adb, licenses and SHA256SUMS
+        run: bash scripts/package.sh artifacts dist
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^PLATFORM_TOOLS_VERSION: *//p' artifacts/adb-arm64-v8a/BUILD-INFO.txt)"
+          title="adb $version ($AOSP_TAG)"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/adb-* dist/SHA256SUMS --clobber
+            gh release edit "$RELEASE_TAG" --title "$title" --notes-file dist/RELEASE-NOTES.md
+          else
+            gh release create "$RELEASE_TAG" dist/adb-* dist/SHA256SUMS \
+              --target "$GITHUB_SHA" --title "$title" --notes-file dist/RELEASE-NOTES.md
+          fi

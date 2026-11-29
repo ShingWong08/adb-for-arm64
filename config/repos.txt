@@ -1,0 +1,19 @@
+# The only source repositories that may enter the build.
+# Every entry is cloned from https://android.googlesource.com at the same android-X.Y.Z_rN tag.
+#
+# <checkout dir>  <AOSP project path>              [sparse paths...]
+adb               platform/packages/modules/adb
+core              platform/system/core
+libbase           platform/system/libbase
+logging           platform/system/logging
+libziparchive     platform/system/libziparchive
+boringssl         platform/external/boringssl
+fmtlib            platform/external/fmtlib
+libusb            platform/external/libusb
+protobuf          platform/external/protobuf
+abseil-cpp        platform/external/abseil-cpp
+brotli            platform/external/brotli
+lz4               platform/external/lz4
+zstd              platform/external/zstd
+# Only used to read PLATFORM_TOOLS_VERSION; nothing from it is compiled.
+development       platform/development             /sdk/plat_tools_source.prop_template
