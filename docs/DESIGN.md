@@ -56,5 +56,8 @@ adb 內部模組（crypto、tls、pairing_auth、pairing_connection、protos、l
 ## 執行期
 
 - `ADB_HOST=1` 時 `adb_trace.cpp` 的 `AdbLogger` 走 `StderrLogger`，CLI 訊息會寫到 stderr。
-- 預期可能要處理的問題（例如 `TMPDIR` 未設定時 server log 寫到不存在的 `/tmp`），要等模擬器
-  冒煙測試真的失敗才在 `patches/` 加補丁。測試腳本刻意不設定 `TMPDIR`，以便發現這類問題。
+- 只有模擬器冒煙測試真的失敗才在 `patches/` 加補丁。冒煙測試會跑兩次：一次用 `adb shell`
+  給的環境，一次刻意 `unset TMPDIR`（模擬由 app 啟動的程序）。
+- 第二種情況在 CI 實際失敗：`GetLogFilePath()` 在沒有 `TMPDIR` 時用 `/tmp`，Android 沒有
+  這個目錄，server 起不來。`patches/adb/0001-*.patch` 只在 Android 上改成
+  `/data/local/tmp`（可寫時），否則用 adb 自己的 `~/.android`。

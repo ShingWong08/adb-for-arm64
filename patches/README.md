@@ -13,4 +13,8 @@ Rules:
    message, and why the change is correct on Android.
 3. Prefer adding a file under `compat/` (wired up in `cmake/`) over editing AOSP files.
 
-There are no patches yet.
+Current patches:
+
+| Patch | CI failure that required it |
+|---|---|
+| `adb/0001-adb-log-file-fallback-on-android.patch` | Emulator smoke test with `TMPDIR` unset: the adb server's log path defaulted to `/tmp`, which Android doesn't have, so `start-server` failed |

@@ -1,0 +1,34 @@
+adb: don't default the server log to /tmp on Android
+
+Why (observed on CI, emulator smoke test, android-17.0.0_r1):
+  "on-device self-debug test failed for x86_64 when TMPDIR is unset".
+  The same test passed with the shell's TMPDIR. GetLogFilePath() falls back to
+  "/tmp/adb.<uid>.log" when TMPDIR is unset, and Android has no /tmp, so the
+  forked adb server cannot open its log file and `adb start-server` fails.
+  TMPDIR is missing e.g. for processes started by apps.
+
+Fix (Android only, other platforms unchanged): when TMPDIR is unset or empty,
+use /data/local/tmp if it is writable (adb started from `adb shell`), otherwise
+adb's own $HOME/.android directory (always writable, adb keeps its keys there).
+
+diff --git a/adb_utils.cpp b/adb_utils.cpp
+--- a/adb_utils.cpp
++++ b/adb_utils.cpp
+@@ -345,6 +345,16 @@ std::string GetLogFilePath() {
+ #else
+     const char* tmp_dir = getenv("TMPDIR");
+-    if (tmp_dir == nullptr) tmp_dir = "/tmp";
++#if defined(__ANDROID__)
++    // Android has no /tmp. Fall back to the shell user's scratch directory when it is
++    // writable (adb started from `adb shell`), else to adb's own ~/.android directory.
++    if (tmp_dir == nullptr || tmp_dir[0] == '\0') {
++        std::string dir = access("/data/local/tmp", W_OK) == 0 ? std::string("/data/local/tmp")
++                                                               : adb_get_android_dir_path();
++        return android::base::StringPrintf("%s/adb.%u.log", dir.c_str(), getuid());
++    }
++#else
++    if (tmp_dir == nullptr) tmp_dir = "/tmp";
++#endif
+     return android::base::StringPrintf("%s/adb.%u.log", tmp_dir, getuid());
+ #endif
+ }
