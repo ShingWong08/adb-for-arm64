@@ -40,7 +40,24 @@ while read -r dir project _; do
     done < <(find "$src" -maxdepth 1 \( -type f -o -type l \) \
       \( -name 'NOTICE*' -o -name 'LICENSE*' -o -name 'COPYING*' -o -name 'MODULE_LICENSE_*' \) -print0)
   done
-  [ "$count" -gt 0 ] || die "no license file found in aosp/$dir"
+  if [ "$count" -eq 0 ]; then
+    # Some AOSP repositories (e.g. system/libziparchive) ship no license file and rely on
+    # Soong's built-in "Android-Apache-2.0" license through default_applicable_licenses.
+    grep -q '"Android-Apache-2.0"' "$AOSP_DIR/$dir/Android.bp" 2>/dev/null ||
+      die "no license file found in aosp/$dir and its Android.bp names no known license"
+    apache_text="$(grep -rlE 'Apache License' "$dest" | xargs -r grep -lE 'Version 2\.0' | sort | head -n 1 || true)"
+    [ -n "$apache_text" ] || die "aosp/$dir is Apache-2.0 but no Apache License 2.0 text was collected"
+    mkdir -p "$dest/$dir"
+    {
+      echo "aosp/$dir contains no license file of its own. Its Android.bp declares:"
+      echo
+      grep -n 'Android-Apache-2.0' "$AOSP_DIR/$dir/Android.bp" | sed 's/^/    Android.bp:/'
+      echo
+      echo "i.e. the Apache License, Version 2.0. The full license text, as shipped in another"
+      echo "AOSP checkout of this build, is ${apache_text#"$dest/"}."
+    } >"$dest/$dir/LICENSE-NOTE.txt"
+    count=1
+  fi
   commit="$(git -C "$AOSP_DIR/$dir" rev-parse HEAD)"
   echo "$dir: $AOSP_BASE_URL/$project @ $commit ($count file(s))" >>"$dest/README.txt"
 done < <(read_repos)
