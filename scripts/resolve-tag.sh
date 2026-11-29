@@ -4,7 +4,8 @@
 #   resolve-tag.sh            newest android-X.Y.Z_rN tag present in every repo of config/repos.txt
 #   resolve-tag.sh <tag>      use <tag> (still checked against every repo)
 #
-# Prints AOSP_TAG / ADB_COMMIT / RELEASE_TAG and exports them as step outputs.
+# Prints AOSP_TAG / ADB_COMMIT (the peeled commit of the tag in packages/modules/adb) and
+# exports them as step outputs aosp_tag / adb_commit.
 . "$(dirname "$0")/lib/common.sh"
 
 requested="${1:-}"
@@ -43,11 +44,7 @@ commit="$(git ls-remote "$adb_url" "refs/tags/$tag^{}" | awk '{print $1}')"
 [ -n "$commit" ] || commit="$(git ls-remote "$adb_url" "refs/tags/$tag" | awk '{print $1}')"
 [ -n "$commit" ] || die "cannot resolve the adb commit for $tag"
 
-release_tag="adb-$tag-${commit:0:12}"
-
 echo "AOSP_TAG=$tag"
 echo "ADB_COMMIT=$commit"
-echo "RELEASE_TAG=$release_tag"
 set_output aosp_tag "$tag"
 set_output adb_commit "$commit"
-set_output release_tag "$release_tag"

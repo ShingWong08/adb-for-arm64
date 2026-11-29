@@ -1,50 +1,73 @@
 #!/usr/bin/env bash
-# Assemble release assets from the CI artifacts.
+# Package one ABI's adb (run in the build job, right after verify-elf.sh).
 #
-#   package.sh <artifacts dir> <output dir>
+#   package.sh <arm64-v8a|x86_64>
 #
-# Expects <artifacts dir>/adb-<abi>/{adb,BUILD-INFO.txt} for each ABI and
-# <artifacts dir>/licenses/. Produces, in <output dir>:
-#   adb-<release tag>-<abi>.zip   adb + BUILD-INFO.txt + licenses/ + SHA256SUMS
-#   adb-<abi>                     the bare binary
-#   SHA256SUMS                    checksums of everything above
+# Inputs:  $OUT_DIR/dist/<abi>/{adb,BUILD-INFO.txt} and $OUT_DIR/licenses/
+# Outputs: $OUT_DIR/package/<abi>/
+#   adb                stripped executable
+#   adb-<abi>.zip      adb + BUILD-INFO.txt + licenses/ (texts from the AOSP checkouts)
+#   SHA256SUMS         checksums of adb and adb-<abi>.zip
+#   BUILD-INFO.txt
+#   source-info.env    AOSP tag, adb commit and tool versions, read by the release job
 #   RELEASE-NOTES.md
 . "$(dirname "$0")/lib/common.sh"
 
-in="${1:?usage: package.sh <artifacts dir> <output dir>}"
-out="${2:?usage: package.sh <artifacts dir> <output dir>}"
-: "${RELEASE_TAG:?RELEASE_TAG is not set}"
-[ -d "$in/licenses" ] || die "missing $in/licenses"
+abi="${1:?usage: package.sh <arm64-v8a|x86_64>}"
+: "${AOSP_TAG:?AOSP_TAG is not set}"
+: "${ADB_COMMIT:?ADB_COMMIT is not set}"
+src="$OUT_DIR/dist/$abi"
+licenses="$OUT_DIR/licenses"
+out="$OUT_DIR/package/$abi"
+[ -f "$src/adb" ] || die "missing $src/adb"
+[ -f "$src/BUILD-INFO.txt" ] || die "missing $src/BUILD-INFO.txt (run write-build-info.sh)"
+[ -d "$licenses" ] || die "missing $licenses (run collect-licenses.sh)"
 
 rm -rf "$out"
-mkdir -p "$out/stage"
+mkdir -p "$out/zip"
+install -m 0755 "$src/adb" "$out/zip/adb"
+cp "$src/BUILD-INFO.txt" "$out/zip/BUILD-INFO.txt"
+cp -r "$licenses" "$out/zip/licenses"
+(cd "$out/zip" && zip -q -r -X "../adb-$abi.zip" adb BUILD-INFO.txt licenses)
+rm -rf "$out/zip"
 
-for abi in arm64-v8a x86_64; do
-  src="$in/adb-$abi"
-  [ -f "$src/adb" ] || die "missing $src/adb"
-  stage="$out/stage/$abi"
-  mkdir -p "$stage"
-  install -m 0755 "$src/adb" "$stage/adb"
-  cp "$src/BUILD-INFO.txt" "$stage/BUILD-INFO.txt"
-  cp -r "$in/licenses" "$stage/licenses"
-  (cd "$stage" && sha256sum adb >SHA256SUMS)
-  (cd "$stage" && zip -q -r -X "../../adb-$RELEASE_TAG-$abi.zip" .)
-  install -m 0755 "$src/adb" "$out/adb-$abi"
-done
-rm -rf "$out/stage"
+install -m 0755 "$src/adb" "$out/adb"
+cp "$src/BUILD-INFO.txt" "$out/BUILD-INFO.txt"
+(cd "$out" && sha256sum adb "adb-$abi.zip" >SHA256SUMS)
 
-(cd "$out" && sha256sum adb-* >SHA256SUMS)
+platform_tools_version="$(sed -n 's/^Pkg.Revision=//p' "$AOSP_DIR/development/sdk/plat_tools_source.prop_template")"
+[ -n "$platform_tools_version" ] || die "cannot read PLATFORM_TOOLS_VERSION"
 
+cat >"$out/source-info.env" <<EOF
+AOSP_TAG=$AOSP_TAG
+ADB_COMMIT=$ADB_COMMIT
+PLATFORM_TOOLS_VERSION=$platform_tools_version
+NDK_VERSION=$NDK_VERSION
+NDK_REVISION=$NDK_REVISION
+ANDROID_API=$ANDROID_API
+ABI=$abi
+EOF
+
+adb_repo="$AOSP_BASE_URL/platform/packages/modules/adb"
 {
-  echo "Standalone \`adb\` for Android, built by GitHub Actions from **${AOSP_TAG:-?}** using only"
-  echo "official AOSP sources (android.googlesource.com) and the official Android NDK $NDK_VERSION."
+  echo "Standalone \`adb\` $platform_tools_version for $abi Android devices (Android 11+, API $ANDROID_API),"
+  echo "built by GitHub Actions only from official AOSP sources and the official Android NDK."
   echo
-  echo "- \`adb-arm64-v8a\`: for ARM64 Android devices (Android 11+, API $ANDROID_API)."
-  echo "- \`adb-x86_64\`: x86_64 build of the same sources, used by the emulator smoke test."
-  echo "- The zip files also contain \`BUILD-INFO.txt\` and the license texts from the AOSP checkouts."
+  echo "| | |"
+  echo "|---|---|"
+  echo "| platform-tools version | $platform_tools_version |"
+  echo "| AOSP tag | [$AOSP_TAG]($adb_repo/+/refs/tags/$AOSP_TAG) |"
+  echo "| adb commit | [\`${ADB_COMMIT:0:12}\`]($adb_repo/+/$ADB_COMMIT) |"
+  echo "| Android NDK | $NDK_VERSION ($NDK_REVISION), \`c++_static\`, \`android-$ANDROID_API\` |"
   echo
-  echo "Not included: mDNS discovery and \`adb install --fastdeploy\` (their dependencies are"
-  echo "outside the AOSP allowlist). \`adb pair HOST:PORT\` and \`adb connect HOST:PORT\` work."
+  echo "- \`adb\`: the stripped executable."
+  echo "- \`adb-$abi.zip\`: \`adb\`, \`BUILD-INFO.txt\` and \`licenses/\` (copied from the AOSP checkouts)."
+  echo "- \`SHA256SUMS\`: checksums of the two files above."
+  echo
+  echo "Not included, because their dependencies are outside the AOSP allowlist: mDNS discovery and"
+  echo "\`adb install --fastdeploy\`. \`adb pair HOST:PORT\` and \`adb connect HOST:PORT\` work."
+  echo
+  echo "SHA256SUMS:"
   echo
   echo '```'
   cat "$out/SHA256SUMS"
@@ -52,3 +75,4 @@ rm -rf "$out/stage"
 } >"$out/RELEASE-NOTES.md"
 
 ls -l "$out"
+cat "$out/SHA256SUMS"

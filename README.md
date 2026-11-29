@@ -21,14 +21,29 @@ ARM64（arm64-v8a）Android 裝置上執行的 `adb`。主要用途是 Android 1
 
 | Job | 內容 |
 |---|---|
-| resolve | 稽核來源規範；用 `git ls-remote` 找出所有 repo 都有的最新 release tag；排程執行時如果該 adb commit 已有 Release 就跳過 |
-| host-protoc | 用 host 編譯器從 AOSP 的 protobuf + abseil-cpp 編出 `protoc` |
-| build（arm64-v8a、x86_64） | NDK r30、`android-30`、`c++_static`、`cmake --build -- -k 0`；`llvm-readelf` 檢查架構、PIE、`/system/bin/linker64` 和 NEEDED 白名單 |
-| smoke-test | 用官方 `sdkmanager` / `avdmanager` / `emulator` 開無頭模擬器，把 adb 推進去，在裝置上跑 `start-server`、`connect 127.0.0.1:5555`、`shell`、`push`/`pull` |
-| release | 打包 `adb`、`BUILD-INFO.txt`、從 AOSP checkout 收集的授權條款和 `SHA256SUMS`，發佈 GitHub Release |
+| check | 排程觸發時先重新啟用本 workflow（避免 GitHub 停用排程）；稽核來源規範；用 `git ls-remote` 找出所有 repo 都有的最新 release tag；用 `gh release list` 比對，tag 或其 adb commit 已發佈過就略過 |
+| build（arm64-v8a、x86_64） | 從 AOSP protobuf + abseil-cpp 編 host `protoc`；NDK r30、`android-30`、`c++_static`、`cmake --build -- -k 0`；`llvm-readelf` 檢查架構、PIE、`/system/bin/linker64` 和 NEEDED 白名單；打包 zip 與 `SHA256SUMS` |
+| test | 用官方 `sdkmanager` / `avdmanager` / `emulator` 開無頭模擬器，把 adb 推進去，在裝置上跑 `start-server`、`connect 127.0.0.1:5555`、`shell`、`push`/`pull`、`kill-server` |
+| release | 以上全部成功且是排程或手動觸發時，建立或更新以 AOSP tag 命名的 Release（例如 `android-17.0.0_r1`） |
 
-觸發方式：push 到 `main`、pull request、每日排程（有新 tag 才會發佈），以及手動
-`workflow_dispatch`（可以指定 tag，或用 `force` 重新發佈）。
+| 觸發 | 行為 |
+|---|---|
+| `schedule`（每週日 11:00 UTC，台灣 19:00 / 日本 20:00） | Google 有新 tag 或新 adb commit 才建置，測試通過後自動發佈 |
+| `workflow_dispatch` | 可指定 `aosp_ref`；已發佈過的版本要勾 `force` 才會重建並更新 Release |
+| `push` 到 `main`、`pull_request`（只看 `scripts/`、`cmake/`、`compat/`、`config/`、`patches/`、workflow） | 只建置和測試，上傳 Artifact，不發佈 |
+
+快取（`actions/cache`）：NDK、AOSP 原始碼、host `protoc`、ccache（編譯過的依賴庫目標檔）、
+SDK / 模擬器元件與 system image。
+
+## Release 內容
+
+| 檔案 | 內容 |
+|---|---|
+| `adb` | 已 strip 的 ARM64 執行檔 |
+| `adb-arm64-v8a.zip` | `adb`、`BUILD-INFO.txt`、從各 AOSP 原始碼收集的 `licenses/` |
+| `SHA256SUMS` | 上面兩個檔案的校驗碼 |
+
+Release 說明附有 platform-tools 版本、AOSP tag 與 adb commit 連結、NDK 版本和 `SHA256SUMS`。
 
 ## 動態依賴
 
@@ -61,12 +76,12 @@ export HOME=/data/local/tmp      # 或終端機 app 自己的 HOME
 config/       repos.txt（AOSP 白名單）、versions.env（NDK、SDK 版本與 SHA-1）
 scripts/      CI 每一步各一支 bash 腳本
 cmake/        原創 CMake：CMakeLists.txt + modules/*.cmake（對照各 Android.bp 模組）
-compat/       原創替代檔（build/version.h、gtest_prod.h、mDNS 與 fastdeploy 停用）
-patches/      只在 CI 實際失敗時才加入的極簡補丁（目前沒有）
+compat/       原創替代檔（build/version.h、gtest_prod.h、liblog 平台符號、mDNS 與 fastdeploy 停用）
+patches/      只在 CI 實際失敗時才加入的極簡補丁（目前 1 個：server log 不寫 /tmp）
 docs/         DESIGN.md：讀 Android.bp 得到的結論與設計理由
 ```
 
 ## 授權
 
-每個 Release 的 zip 都附有 `licenses/`，內容逐字複製自編譯時用到的 AOSP checkout。
+`adb-arm64-v8a.zip` 附有 `licenses/`，內容逐字複製自編譯時用到的 AOSP checkout。
 注意 libusb 採 LGPL-2.1，以靜態方式連結（與 AOSP 官方 platform-tools 的做法相同）。
