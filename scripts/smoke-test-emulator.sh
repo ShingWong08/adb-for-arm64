@@ -74,6 +74,14 @@ if ! hadb shell sh "$dev_tmp/device-self-test.sh" "$dev_tmp/adb-x86_64" x86_64; 
 fi
 step_summary "- x86_64 adb: on-device self-debug test passed (connect 127.0.0.1:5555, shell, push/pull)"
 
+# adbd gives `adb shell` a TMPDIR, but a process started by an app (or a minimal terminal)
+# may not have one. Run the same test without it to catch hard-coded path assumptions.
+log "self-debug test: x86_64 with TMPDIR unset"
+if ! hadb shell "unset TMPDIR; sh $dev_tmp/device-self-test.sh $dev_tmp/adb-x86_64 x86_64-no-tmpdir"; then
+  die "on-device self-debug test failed for x86_64 when TMPDIR is unset"
+fi
+step_summary "- x86_64 adb: same test passed with TMPDIR unset"
+
 if [ -n "$arm_adb" ]; then
   hadb push "$arm_adb" "$dev_tmp/adb-arm64"
   hadb shell chmod 755 "$dev_tmp/adb-arm64"

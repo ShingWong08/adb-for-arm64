@@ -35,7 +35,9 @@ function(adb_add_abseil_and_protobuf)
   set(protobuf_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(protobuf_BUILD_CONFORMANCE OFF CACHE BOOL "" FORCE)
   set(protobuf_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-  set(protobuf_BUILD_LIBUPB OFF CACHE BOOL "" FORCE)
+  # libprotoc (v33) compiles the upb/Rust generators, which include upb's generated
+  # descriptor headers, so libupb is needed whenever protoc is built.
+  set(protobuf_BUILD_LIBUPB ${ARG_BUILD_PROTOC} CACHE BOOL "" FORCE)
   set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(protobuf_INSTALL OFF CACHE BOOL "" FORCE)
   set(protobuf_WITH_ZLIB OFF CACHE BOOL "" FORCE)
