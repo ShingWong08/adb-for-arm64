@@ -8,6 +8,10 @@ add_library(aosp_liblog INTERFACE)
 target_include_directories(aosp_liblog INTERFACE "${_liblog}/include")
 target_link_libraries(aosp_liblog INTERFACE log)
 
+# Platform-only liblog symbols that AOSP code calls but the NDK stub lacks (see the file).
+add_library(aosp_liblog_compat OBJECT "${COMPAT_DIR}/liblog_safetynet.cpp")
+target_link_libraries(aosp_liblog_compat PRIVATE aosp_liblog)
+
 # external/fmtlib — Android.bp "fmtlib": src/format.cc, cflags -fno-exceptions -UNDEBUG
 set(_fmt "${AOSP_DIR}/fmtlib")
 aosp_sources(FMTLIB_SRCS "${_fmt}" src/format.cc)

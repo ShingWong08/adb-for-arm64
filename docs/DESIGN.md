@@ -19,6 +19,7 @@ tag 若改動來源清單，`cmake/modules/AospHelpers.cmake` 的 `aosp_sources(
 | genrule `platform_tools_version` | Soong | CMake 從 `development/sdk/plat_tools_source.prop_template` 產生 |
 | `libgtest_prod_headers` | googletest | `compat/include/gtest/gtest_prod.h`（只有 `FRIEND_TEST`） |
 | `libutils` | `system/core` | 只有 libandroidfw 用到，不編 |
+| `__android_log_error_write`（libziparchive 透過 `android_errorWriteLog` 呼叫） | 裝置 liblog.so 的平台私有符號，NDK stub 沒有 | `compat/liblog_safetynet.cpp`，改寫到 logcat（CI 實際連結失敗後加入） |
 
 adb 內部模組（crypto、tls、pairing_auth、pairing_connection、protos、libadb_host）在 CMake
 裡是 OBJECT library，直接連進執行檔，避免它們之間互相引用造成的靜態庫順序問題。

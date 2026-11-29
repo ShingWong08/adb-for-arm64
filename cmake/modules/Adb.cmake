@@ -205,6 +205,7 @@ target_link_libraries(adb PRIVATE
   adb_pairing_connection
   adb_protos
   adb_buildversion
+  aosp_liblog_compat
   aosp_brotli
   aosp_lz4
   aosp_zstd

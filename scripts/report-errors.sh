@@ -12,7 +12,7 @@ title="${2:-build}"
 # Escape for workflow commands: % CR LF.
 escape() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk 'BEGIN{ORS="%0A"} {print}'; }
 
-errors="$(grep -E 'error:|error[[:space:]]+[A-Z][0-9]+|undefined (reference|symbol)|CMake Error|FAILED: |fatal error' "$log_file" |
+errors="$(grep -E 'error:|error[[:space:]]+[A-Z][0-9]+|undefined (reference|symbol)|>>> referenced by|CMake Error|FAILED: |fatal error' "$log_file" |
   sed -e "s#${AOSP_DIR}/##g" -e "s#${REPO_ROOT}/##g" | awk '!seen[$0]++' | head -n 150 || true)"
 
 if [ -z "$errors" ]; then
