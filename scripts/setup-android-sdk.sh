@@ -3,7 +3,7 @@
 # sdkmanager to install platform-tools, the emulator and the smoke-test system image.
 . "$(dirname "$0")/lib/common.sh"
 
-sdk="${ANDROID_SDK_DIR:-$TOOLS_DIR/android-sdk}"
+sdk="$ANDROID_SDK_DIR"
 sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
 
 # sdkmanager needs a modern JDK; prefer the runner's JDK 21 or 17 when available.
@@ -22,7 +22,6 @@ if [ ! -x "$sdkmanager" ]; then
   rm -rf "$tmp"
 fi
 
-export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
 "$sdkmanager" --licenses < <(yes) >/dev/null
 "$sdkmanager" --install platform-tools emulator "$EMULATOR_IMAGE"
 "$sdkmanager" --list_installed

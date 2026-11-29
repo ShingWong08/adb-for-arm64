@@ -10,7 +10,17 @@ AOSP_DIR="${AOSP_DIR:-$REPO_ROOT/aosp}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/out}"
 DIST_DIR="${DIST_DIR:-$REPO_ROOT/dist}"
 TOOLS_DIR="${TOOLS_DIR:-$REPO_ROOT/.tools}"
-ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$TOOLS_DIR/android-ndk-$NDK_VERSION}"
+
+# Always use our own pinned copies downloaded from dl.google.com. GitHub's runner images
+# preinstall an NDK and SDK and export ANDROID_NDK_HOME / ANDROID_HOME etc. pointing at
+# them, so inherited values are overridden here, never reused.
+ANDROID_NDK_HOME="$TOOLS_DIR/android-ndk-$NDK_VERSION"
+ANDROID_SDK_DIR="$TOOLS_DIR/android-sdk"
+export ANDROID_NDK_HOME
+export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+export ANDROID_HOME="$ANDROID_SDK_DIR"
+export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
+unset ANDROID_NDK ANDROID_NDK_LATEST_HOME
 NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
 log() { printf '==> %s\n' "$*" >&2; }

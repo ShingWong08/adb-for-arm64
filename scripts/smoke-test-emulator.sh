@@ -10,7 +10,7 @@
 
 x86_adb="${1:?usage: smoke-test-emulator.sh <x86_64 adb> [arm64-v8a adb]}"
 arm_adb="${2:-}"
-: "${ANDROID_HOME:?run scripts/setup-android-sdk.sh first}"
+[ -x "$ANDROID_HOME/emulator/emulator" ] || die "no emulator in $ANDROID_HOME (run scripts/setup-android-sdk.sh first)"
 host_adb="$ANDROID_HOME/platform-tools/adb"
 emulator="$ANDROID_HOME/emulator/emulator"
 avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
