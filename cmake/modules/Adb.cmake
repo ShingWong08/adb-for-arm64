@@ -9,6 +9,7 @@
 #   client/fastdeploy.cpp, libfastdeploy_host           -> compat/fastdeploy_disabled.cpp
 #   libbuildversion (use_version_lib)                   -> compat/build_version.cpp
 #   genrule platform_tools_version                      -> compat/platform_tools_version.h.in
+#   adbd_flags_c_lib (adbd-only aconfig header)         -> compat/include/com_android_adbd_flags.h
 
 set(ADB "${AOSP_DIR}/adb")
 set(ADB_GEN "${CMAKE_BINARY_DIR}/gen")
