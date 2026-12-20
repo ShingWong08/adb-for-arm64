@@ -29,7 +29,7 @@ needed="$("$NDK_BIN/llvm-readelf" -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\
   echo "Dynamic dependencies:   $needed"
   echo
   echo "Not included (their dependencies are outside the AOSP allowlist):"
-  echo "  - mDNS service discovery (external/openscreen, Rust libadbmdns)"
+  echo "  - mDNS service discovery (Rust libadbmdns)"
   echo "  - adb install --fastdeploy (frameworks/base libandroidfw, Java deploy agent)"
   echo
   echo "AOSP checkouts:"

@@ -13,7 +13,7 @@ mkdir -p "$dest"
 # license files are collected, so unrelated sub-projects of system/core are left out.
 license_dirs() {
   case "$1" in
-    core) echo "libcutils libcrypto_utils diagnose_usb ." ;;
+    core) echo "libcutils libcrypto_utils diagnose_usb libutils ." ;;
     logging) echo "liblog ." ;;
     protobuf) echo ". third_party/utf8_range" ;;
     *) echo "." ;;

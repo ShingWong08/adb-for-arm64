@@ -33,3 +33,12 @@ aosp_sources(DIAGNOSE_USB_SRCS "${_du}" diagnose_usb.cpp)
 add_library(aosp_diagnose_usb STATIC ${DIAGNOSE_USB_SRCS})
 target_include_directories(aosp_diagnose_usb PUBLIC "${_du}/include")
 target_link_libraries(aosp_diagnose_usb PUBLIC aosp_libbase)
+
+# libutils/binder/Android.bp — only Unicode.cpp (utf16_to_utf8*), used by
+# adb's client/adbusb/adb_usb_descriptors.cpp.
+set(_utils "${_core}/libutils/binder")
+aosp_require_dirs("${_utils}/include")
+aosp_sources(UTILS_UNICODE_SRCS "${_utils}" Unicode.cpp)
+add_library(aosp_utils_unicode STATIC ${UTILS_UNICODE_SRCS})
+target_include_directories(aosp_utils_unicode PUBLIC "${_utils}/include")
+target_link_libraries(aosp_utils_unicode PUBLIC aosp_liblog)

@@ -5,7 +5,7 @@
 # order of adb's internal static libraries (which reference each other) doesn't matter.
 #
 # Left out on purpose (dependencies outside the AOSP allowlist), replaced by compat/:
-#   client/openscreen/**, client/adbmdns/adbmdns.cpp  -> compat/mdns_disabled.cpp
+#   client/adbmdns/adbmdns.cpp                          -> compat/mdns_disabled.cpp
 #   client/fastdeploy.cpp, libfastdeploy_host           -> compat/fastdeploy_disabled.cpp
 #   libbuildversion (use_version_lib)                   -> compat/build_version.cpp
 #   genrule platform_tools_version                      -> compat/platform_tools_version.h.in
@@ -132,6 +132,9 @@ aosp_sources(_libadb_srcs "${ADB}"
   types.cpp
 )
 aosp_sources(_libadb_host_srcs "${ADB}"
+  client/blame_kill.cpp
+  client/adbusb/adb_usb_connection.cpp
+  client/adbusb/adb_usb_descriptors.cpp
   client/auth.cpp
   client/adb_wifi.cpp
   client/detach.cpp
@@ -149,6 +152,7 @@ aosp_sources(_libadb_host_srcs "${ADB}"
   # target linux
   client/usb_linux.cpp
   client/usb_linux_netlink.cpp
+  client/adbusb/linux.cpp
   fdevent/fdevent_epoll.cpp
   # target not_windows
   sysdeps_unix.cpp
@@ -169,6 +173,8 @@ target_link_libraries(adb_host PUBLIC
   aosp_crypto_utils
   aosp_cutils_sockets
   aosp_diagnose_usb
+  aosp_procinfo
+  aosp_utils_unicode
   aosp_libusb
 )
 
@@ -215,6 +221,8 @@ target_link_libraries(adb PRIVATE
   aosp_crypto_utils
   aosp_cutils_sockets
   aosp_diagnose_usb
+  aosp_procinfo
+  aosp_utils_unicode
   aosp_libusb
   aosp_libbase
   aosp_liblog

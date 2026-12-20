@@ -18,4 +18,10 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/../modules")
 # Helpers only; the Android-specific flags in AospCommon.cmake don't apply to host tools.
 include(AospHelpers)
 include(Protobuf)
+# Abseil 20260526.0's raw_hash_set.h includes <bmi2intrin.h> directly under #ifdef __BMI2__,
+# which GCC rejects ("Never use <bmi2intrin.h> directly; include <x86gprintrin.h> instead.").
+# Disable BMI2 for the host-only protoc build under GCC on x86_64 instead of patching AOSP.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-mno-bmi2>)
+endif()
 adb_add_abseil_and_protobuf(BUILD_PROTOC ON)
